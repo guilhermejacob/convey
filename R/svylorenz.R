@@ -178,15 +178,13 @@ svylorenz.survey.design <- function ( formula , design, quantiles = seq(0,1,.1),
 
   # treat remaining missing
   if ( anyNA( incvar [ w > 0 ] ) ) {
-    variance <- as.matrix(NA)
-    cis <- array( rbind(rep(NA, length(quantiles)),rep(NA, length(quantiles))), dim = c(2, length(quantiles)), dimnames = list( c( "(lower", "upper)" ), as.character(quantiles) ) )
-    rval <- t( matrix( data = rep(NA, length(quantiles)), nrow = length(quantiles), dimnames = list( as.character( quantiles ), as.character(formula)[2] ) ) )
-    rval <- list(quantiles = rval, CIs = cis)
-    attr(rval, "SE") <- rep(NA, length(quantiles))
-    # class(rval) <- c( "cvyquantile" , "svyquantile" )
-    class(rval) <- c( "cvyquantile" , "oldsvyquantile" )
-
-    return(rval)
+    variance <- matrix( NA , ncol = length( quantiles ) , nrow = length( quantiles ) )
+    rval <- rep( NA , length( quantiles ) )
+    names( rval ) <- paste0( "L(" , quantiles , ")" )
+    attr( rval , "var") <- variance
+    attr( rval , "statistic") <- "lorenz"
+    class( rval ) <- c( "cvystat" , "svrepstat" )
+    return( rval )
   }
 
   # calculate estimates
@@ -319,13 +317,13 @@ svylorenz.svyrep.design <- function(formula , design, quantiles = seq(0,1,.1), e
 
   # treat remaining missing
   if ( any( is.na( incvar [ ws > 0 ] ) ) ) {
-    variance <- as.matrix(NA)
-    cis <- array( rbind(rep(NA, length(quantiles)),rep(NA, length(quantiles))), dim = c(2, length(quantiles)), dimnames = list( c( "(lower", "upper)" ), as.character(quantiles) ) )
-    rval <- t( matrix( data = rep(NA, length(quantiles)), nrow = length(quantiles), dimnames = list( as.character( quantiles ), as.character(formula)[2] ) ) )
-    rval <- list(quantiles = rval, CIs = cis)
-    attr(rval, "SE") <- rep(NA, length(quantiles))
-    class(rval) <- c( "cvyquantile" , "svystat" )
-    return(rval)
+    variance <- matrix( NA , ncol = length( quantiles ) , nrow = length( quantiles ) )
+    rval <- rep( NA , length( quantiles ) )
+    names( rval ) <- paste0( "L(" , quantiles , ")" )
+    attr( rval , "var") <- variance
+    attr( rval , "statistic") <- "lorenz"
+    class( rval ) <- c( "cvystat" , "svrepstat" )
+    return( rval )
   }
 
   # compute point estimates
@@ -339,15 +337,6 @@ svylorenz.svyrep.design <- function(formula , design, quantiles = seq(0,1,.1), e
   qq <- t( apply( ww, 2, function(wi) as.numeric( lapply( quantiles, function( z ) CalcLorenz( incvar, wi , z ) ) ) ) )
 
   # compute variance
-  if ( any(is.na(qq))) {
-    variance <- as.matrix(NA)
-    cis <- array( rbind(rep(NA, length(quantiles)),rep(NA, length(quantiles))), dim = c(2, length(quantiles)), dimnames = list( c( "(lower", "upper)" ), as.character(quantiles) ) )
-    rval <- t( matrix( data = rep(NA, length(quantiles)), nrow = length(quantiles), dimnames = list( as.character( quantiles ), as.character(formula)[2] ) ) )
-    rval <- list(quantiles = rval, CIs = cis)
-    attr(rval, "SE") <- rep(NA, length(quantiles))
-    class(rval) <- c( "cvystat" , "svrepstat" )
-    return(rval)
-  }
   variance <- survey::svrVar( qq, design$scale, design$rscales, mse = design$mse, coef = rval )
   rownames( variance ) <- colnames( variance ) <- paste0( "L(" , quantiles , ")" )
 
