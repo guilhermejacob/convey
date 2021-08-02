@@ -104,24 +104,7 @@ svypoormed.survey.design <-
     # already the full design.  otherwise, pull the full_design from that attribute.
     if ("logical" %in% class(attr(design, "full_design"))) full_design <- design else full_design <- attr(design, "full_design")
 
-    # collect domain sample income data
-    incvar <- model.frame(formula, design$variables, na.action = na.pass)[[1]]
-
-    # treat missing values
-    if(na.rm){
-      nas<-is.na(incvar)
-      design<-design[!nas,]
-      if (length(nas) > length(design$prob)) incvar <- incvar[!nas] else incvar[nas] <- 0
-    }
-
-    # collect domain weights
-    w <- 1 / design$prob
-
-    # treat lengths
-    if( is.null( names( design$prob ) ) ) ind <- as.character( seq( length( design$prob ) ) ) else ind <- names(design$prob)
-
-    # domain population size
-    N <- sum(w)
+    ### calculate ARPT and ARPR
 
     # collect full sample income data
     incvec <- model.frame(formula, full_design$variables, na.action = na.pass)[[1]]
@@ -139,11 +122,25 @@ svypoormed.survey.design <-
     # collect full sample indices
     if( is.null( names( full_design$prob ) ) ) ncom <- as.character( seq( length( full_design$prob ) ) ) else ncom <- names(full_design$prob)
 
-    # point estimation
-    htot <- h_fun(incvar, w)
-    ARPT <- svyarpt(formula = formula, full_design, quantiles = quantiles, percent = percent, na.rm = na.rm)
-    arpt <- coef(ARPT)
-    linarpt <- attr(ARPT, "linearized")
+    # compute ARPT
+    ARPT <- svyarpt(formula = formula, full_design, quantiles = quantiles, percent = percent, na.rm = na.rm , influence = TRUE )
+    arpt <- coef( ARPT )
+
+    ### compute median income of the poor
+
+    # collect full sample income data
+    incvar <- model.frame(formula, design$variables, na.action = na.pass)[[1]]
+
+    # treat missing values
+    if ( na.rm ) {
+      nas <- is.na(incvar)
+      design <- design [!nas,]
+      if ( length( nas ) > length( design$prob ) ) incvar <- incvar[!nas] else incvar[nas] <- 0
+    }
+
+    # compute ARPR
+    ARPR <- svyarpr( formula=formula , design = design, quantiles, percent, na.rm = na.rm , influence = TRUE )
+    arpr <- coef( ARPR )
 
     # treat remaining missing
     if(is.na(arpt)){
@@ -156,64 +153,67 @@ svypoormed.survey.design <-
       return( rval )
     }
 
+    # domain indicator
+    ind.domain <- rownames( full_design$variables ) %in% rownames( design$variables )
+
+    # poor in domain indicator
+    ind.poor <- ( incvec <= arpt ) & ind.domain
+    wd <- wf * ind.domain
+
     # below threshold sample domain
     nome <- terms.formula(formula)[[2]]
-    dsub <- eval( substitute ( subset(design, incvar <= arpt ) , list( incvar = nome , arpt = as.numeric( arpt ) ) ) )
-    # if( nrow( dsub ) == 0 ) stop( paste("zero records in the set of poor people.  determine the poverty threshold by running svyarpt on ~",nome ) )
-    if( nrow( dsub ) <= 0 ){
-      warning( paste("zero records in the set of poor people.  determine the poverty threshold by running svyarpt on ~",nome ) )
+    if( sum( ind.poor ) <= 0 ){
+      warning( paste( "zero records in the set of poor people.  determine the poverty threshold by running svyarpt on ~" , nome ) )
       rval <- NA
       variance <- as.matrix( 0 )
       colnames( variance ) <- rownames( variance ) <-  names( rval ) <- strsplit( as.character( formula )[[2]] , ' \\+ ' )[[1]]
       class(rval) <- c( "cvystat" , "svystat" )
       attr( rval , "var" ) <- variance
-      attr(rval, "linearized") <- matrix( NA , nrow = sum( w > 0 ) , ncol = 1 , dimnames = list( names( w )[ w > 0 ] , NULL ) )
-      attr(rval, "index") <- as.numeric( names( w )[ w > 0 ] )
       attr( rval , "statistic" ) <- "poormed"
       return( rval )
     }
 
-    # compute median income of the poor
-    ww <- 1 / dsub$prob
-    incvar.top <- model.frame(formula, dsub$variables, na.action = na.pass)[[1]]
-    medp <- computeQuantiles( incvar.top , ww , .5 )
-    medp <- as.vector(medp)
+    # compute statistics
+    N <- sum( wf )
+    N.domain <- sum( wd )
+    N.poor <- sum( wf * ind.poor )
+    medp <- computeQuantiles( incvec , wf * ind.poor , .5 )
 
-    # add indices
-    if (sum(1/design$prob==0) > 0) ID <- 1*(1/design$prob!=0) else ID <- 1 * ( ncom %in% ind )
+    # # using vardpoor
+    # quant_val <- computeQuantiles( incvec , wf , .5 )
+    # linmedp <- vardpoor:::linpoormedCalc( incvec , rownames( full_design$variables ) , wf , ind = ind.domain , percentag = 60L , order_quants = 50L , quant_val = quant_val , sort = wf )$lin
+    # linmedp <- as.vector( linmedp$lin_median )
 
-    # compute at risk of poverty rate
-    ARPR <- svyarpr( formula=formula, design= design, quantiles, percent, na.rm = na.rm )
-    arpr <- coef( ARPR )
-    ifarpr <- attr( ARPR, "linearized" )[,1]
+    # linearized variable like vardpoor #1
+    htot <- h_fun( incvec , wf )
+    quant_val <- computeQuantiles( incvec , wf , .5 )
+    u1 <- ( quant_val - incvec ) / htot
+    vect_f1 <- exp(-(u1^2)/2)/sqrt(2 * pi)
+    f_quant1 <- sum(vect_f1 * wf)/(N * htot)
+    linarpt <- -(percent) * (1/N) * ((incvec <= quant_val) - quantiles)/f_quant1
+    u2 <- ( arpt - incvec ) / htot
+    vect_f2 <- exp(-(u2^2)/2)/sqrt(2 * pi)
+    f_quant2 <- sum( vect_f2 * wd )/( N.domain * htot )
+    lin_rate <- (1/N.domain) * ind.domain * ((incvec <= arpt) - arpr) + f_quant2 * linarpt
+    u3 <- ( medp - incvec ) / htot
+    vect_f3 <- exp(-(u3^2)/2)/sqrt(2 * pi)
+    f_quant3 <- sum( vect_f3 * wd ) / ( N.domain * htot )
+    linmedp <- (0.5 * lin_rate - (1/N.domain) * ind.domain * ((incvec <= medp) - 0.5 * arpr))/f_quant3
 
-    # ensure length
-    if ( length( ifarpr ) != length( full_design$prob ) ) {
-      tmplin <- rep( 0 , nrow( full_design$variables ) )
-      tmplin[ rownames( full_design$variables ) %in% names( ifarpr ) ] <- ifarpr
-      ifarpr <- tmplin ; rm( tmplin )
-      names( ifarpr ) <- rownames( full_design$variables )
-    }
+    # # linearized variable like vardpoor #2
+    # htot <- h_fun( incvec , wf )
+    # quant_val <- computeQuantiles( incvec , wf , .5 )
+    # u1 <- ( quant_val - incvec ) / htot
+    # vect_f1 <- exp(-(u1^2)/2)/sqrt(2 * pi)
+    # f_quant1 <- sum(vect_f1 * wf)/(N * htot)
+    # linarpr <- attr( ARPR , "influence" )[,1] / wf
+    # u3 <- ( medp - incvec ) / htot
+    # vect_f3 <- exp(-(u3^2)/2)/sqrt(2 * pi)
+    # f_quant3 <- sum( vect_f3 * wd ) / ( N.domain * htot )
+    # linmedp <- (0.5 * linarpr - (1/N.domain) * ind.domain * ((incvec <= medp) - 0.5 * arpr))/f_quant3
 
-    # compute density
-    Fprimemedp <- densfun(formula = formula, design = design, medp, h = htot, FUN = "F", na.rm = na.rm )
-
-    # linearize cdf of medp
-    ifmedp <- ( 1 / N ) * ID * ( ( incvec <= medp ) - 0.5 * arpr )
-
-    # linearize median of poor
-    linmedp <- ( 0.5 * ifarpr - ifmedp ) / Fprimemedp
-
-    # ensure length
-    if ( length( linmedp ) != length( full_design$prob ) ) {
-      tmplin <- rep( 0 , nrow( full_design$variables ) )
-      tmplin[ rownames( full_design$variables ) %in% names( linmedp ) ] <- linmedp
-      linmedp <- tmplin ; rm( tmplin )
-      names( linmedp ) <- rownames( full_design$variables )
-    }
-
-    # computte variance
-    variance <- survey::svyrecvar(linmedp/full_design$prob, full_design$cluster, full_design$strata, full_design$fpc, postStrata = full_design$postStrata)
+    # compute variance
+    variance <- survey::svyrecvar( linmedp / full_design$prob , full_design$cluster, full_design$strata, full_design$fpc, postStrata = full_design$postStrata )
 
     # keep necessary linearized functions
     linmedp <- linmedp[ 1/full_design$prob > 0 ]

@@ -35,8 +35,8 @@ des_eusilc <- convey_prep( des_eusilc )
 des_eusilc_rep <- convey_prep( des_eusilc_rep )
 
 # calculate estimates using convey
-fun_poormedw <- svypoormed( ~eqincome , des_eusilc, 0.5 , 0.6 )
-fun_poormedw_rep <- svypoormed( ~eqincome , des_eusilc_rep, 0.5 , 0.6 )
+fun_poormedw <- svypoormed( ~eqincome , des_eusilc , 0.5 , 0.6 )
+fun_poormedw_rep <- svypoormed( ~eqincome , des_eusilc_rep , 0.5 , 0.6 )
 
 # collect point estimates from convey object
 convest <- coef( fun_poormedw )
@@ -55,7 +55,7 @@ vardpoor_poormedw <- linpoormed(Y = "eqincome", id = "IDd", weight = "rb050", Do
 # set up coefficients object
 vardest<- vardpoor_poormedw$value
 attributes(vardest)<- NULL
-vardest<- unlist(vardest)
+vardest <- unlist(vardest)
 
 # calculate SE using vardpoor linearization, but survey's variance estimation function
 varse <- SE_lin2( vardpoor_poormedw$lin$lin_poormed , des_eusilc )
@@ -67,7 +67,7 @@ attributes( varse ) <- NULL
 
 # domain esitmation using vardpoor
 vardpoor_poormedd <- linpoormed(Y = "eqincome", id = "IDd", weight = "rb050", Dom = "hsize",
-                          dataset = dati, percentage = 60, order_quant = 50L)
+                                dataset = dati, percentage = 60, order_quant = 50L)
 # colect point estimates
 vardestd <- unlist( vardpoor_poormedd$value$poor_people_median )
 
@@ -97,7 +97,6 @@ test_that("compare results convey vs vardpoor", {
   expect_equal( vardestd , convestd )
 
   # compare SE estimates
-  skip( "svypoormed se differ")
   expect_equal( varse  , convse )
   expect_equal( varsed , convsed )
 
